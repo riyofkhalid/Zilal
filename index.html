@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zilal - ظِلال</title>
+<meta name="claude:search" content="Live shade map for Al-Baha, Saudi Arabia. It finds the viewer's location, draws building and tree shadows from the real sun position, says whether they are in shade, points to the nearest shade, and lists shaded parking nearby, in Arabic and English.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbf6ec,#12161a);--card:light-dark(#ffffff,#1b2127);--ink:light-dark(#17202a,#eef2f5);--mute:light-dark(#5d6875,#a7b1bb);--line:light-dark(#e6ddcb,#2d353d);--sun:#f28c28;--shade:#1d4e89}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip}
+h1,h2{margin:0;line-height:1.1}
+button,input{font:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-size:15px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--shade);color:#fff;padding:14px 16px}
+.top{max-width:1240px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:clamp(28px,5vw,40px)}
+header h1 small{font-size:.45em;font-weight:400;opacity:.85;margin-inline-start:8px}
+.hb{display:flex;gap:8px;flex-wrap:wrap}
+.hb button,.hb a{background:#fff;color:var(--shade);border:0;font-weight:700;border-radius:10px;min-height:44px;display:inline-flex;align-items:center;padding:0 14px;text-decoration:none;font-size:15px}
+</style>
+<header><div class="top">
+ <h1>Zilal <small id="t_sub">ظلال الباحة الآن</small></h1>
+ <div class="hb"><a id="t_demo" href="demo.html">العرض التجريبي</a><button id="lang">English</button></div>
+</div></header>
+
+<style>
+.app{max-width:1240px;margin:0 auto;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}}
+#map{height:min(62vh,560px);border-radius:14px;border:1px solid var(--line);background:#ddd}
+.ctrl{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.ctrl input{flex:1;min-width:160px;height:44px;accent-color:var(--sun)}
+.ctrl output{font-weight:700;font-size:20px;min-width:5em;text-align:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.status{border-width:3px}
+.status.in{border-color:var(--shade)}.status.out{border-color:var(--sun)}
+.status .big{font-size:26px;font-weight:700;line-height:1.2}
+.muted{color:var(--mute);font-size:14px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.meter{height:10px;border-radius:99px;background:var(--sun);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;background:var(--shade);width:0;transition:width .3s}
+.leaflet-container{font-family:inherit}
+</style>
+<main class="app">
+ <div>
+  <div id="map" role="application" aria-label="map"></div>
+  <div class="ctrl">
+   <button id="now">الآن</button><button id="me">موقعي</button>
+   <input id="time" type="range" min="300" max="1140" step="10" aria-label="time">
+   <output id="timeO"></output>
+  </div>
+  <p class="muted" id="t_tap">اضغط على أي مكان في الخريطة لمعرفة الظل فيه.</p>
+ </div>
+ <div aria-live="polite">
+  <div class="card status" id="status"><div class="big" id="st">…</div><div id="st2" class="muted"></div></div>
+  <div class="card"><b id="t_around">الظل حولك (100 م)</b><div class="big" style="font-size:24px;font-weight:700" id="around">–</div><div class="meter"><i id="aroundBar"></i></div></div>
+  <div class="card"><b id="t_park">مواقف قريبة</b><div id="parks" class="muted">–</div></div>
+  <div class="card muted" id="info"></div>
+ </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const CENTER=[20.0129,41.4677],R=380;
+const T={
+ar:{sub:'ظلال الباحة الآن',demo:'العرض التجريبي',lang:'English',now:'الآن',me:'موقعي',tap:'اضغط على أي مكان في الخريطة لمعرفة الظل فيه.',around:'الظل حولك (100 م)',park:'مواقف قريبة',
+inS:'أنت في الظل ✓',outS:'أنت تحت الشمس ☀',night:'الشمس غائبة الآن 🌙',nightTxt:'لا توجد ظلال، اختر وقتًا في النهار.',nearest:(d,dir)=>`أقرب ظل على بعد ${d} م باتجاه ${dir}.`,noShade:'لا يوجد ظل قريب في هذا الوقت.',
+stays:t=>`يبقى المكان مظللًا حتى ${t} تقريبًا.`,shaded:'مظلل',noPark:'لا توجد مواقف مسجلة قريبًا.',parking:'موقف',
+loading:'جاري تحميل مباني المنطقة…',fail:'تعذر تحميل بيانات المباني، حاول مرة أخرى.',outside:'موقعك خارج الباحة، نعرض وسط المدينة.',denied:'لم يُسمح بتحديد الموقع، نعرض وسط الباحة.',
+info:(b,a,tmp)=>`${b} مبنى في الخريطة. ارتفاع الشمس ${a}°.${tmp!=null?` الحرارة الآن ${tmp}°م.`:''} الارتفاعات تقديرية عند غيابها من البيانات.`,
+dirs:['الشمال','الشمال الشرقي','الشرق','الجنوب الشرقي','الجنوب','الجنوب الغربي','الغرب','الشمال الغربي'],fmt:(h,m)=>`${(h+11)%12+1}:${String(m).padStart(2,'0')} ${h<12?'ص':'م'}`},
+en:{sub:'Al-Baha shade, live',demo:'Demo',lang:'العربية',now:'Now',me:'My location',tap:'Tap anywhere on the map to check the shade there.',around:'Shade around you (100 m)',park:'Nearby parking',
+inS:'You are in the shade ✓',outS:'You are in the sun ☀',night:'The sun is down 🌙',nightTxt:'No shadows now; pick a daytime hour.',nearest:(d,dir)=>`Nearest shade: ${d} m to the ${dir}.`,noShade:'No shade nearby at this time.',
+stays:t=>`This spot stays shaded until about ${t}.`,shaded:'shaded',noPark:'No mapped parking nearby.',parking:'Parking',
+loading:'Loading buildings in this area…',fail:'Could not load building data; try again.',outside:'You are outside Al-Baha; showing the city centre.',denied:'Location not allowed; showing central Al-Baha.',
+info:(b,a,tmp)=>`${b} buildings on the map. Sun altitude ${a}°.${tmp!=null?` Temperature now ${tmp}°C.`:''} Heights are estimated where the data has none.`,
+dirs:['north','north-east','east','south-east','south','south-west','west','north-west'],fmt:(h,m)=>`${(h+11)%12+1}:${String(m).padStart(2,'0')} ${h<12?'am':'pm'}`}};
+let L='ar';try{L=localStorage.getItem('zilal-lang')||(navigator.language.startsWith('ar')?'ar':'en')}catch(e){}
+
+// ---- sun position (SunCalc algorithm) ----
+const rad=Math.PI/180,e=rad*23.4397;
+function sunPos(date,lat,lng){
+ const d=date/864e5-0.5+2440588-2451545,M=rad*(357.5291+0.98560028*d);
+ const Lg=M+rad*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M))+rad*102.9372+Math.PI;
+ const dec=Math.asin(Math.sin(Lg)*Math.sin(e)),ra=Math.atan2(Math.sin(Lg)*Math.cos(e),Math.cos(Lg));
+ const H=rad*(280.16+360.9856235*d)-rad*-lng-ra,phi=rad*lat;
+ return{az:Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(phi)-Math.tan(dec)*Math.cos(phi)),alt:Math.asin(Math.sin(phi)*Math.sin(dec)+Math.cos(phi)*Math.cos(dec)*Math.cos(H))}}
+// local time in Saudi Arabia (UTC+3), independent of device time zone
+const ksaNow=()=>{const n=new Date(Date.now()+3*36e5);return n.getUTCHours()*60+n.getUTCMinutes()};
+const ksaDate=min=>{const n=new Date(Date.now()+3*36e5);return new Date(Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate(),0,min)-3*36e5)};
+
+// ---- local metric projection ----
+let O=CENTER;
+const toXY=([la,lo])=>[(lo-O[1])*111320*Math.cos(O[0]*rad),(la-O[0])*110540];
+const toLL=([x,y])=>[O[0]+y/110540,O[1]+x/(111320*Math.cos(O[0]*rad))];
+function hull(p){p=p.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const c=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);const lo=[],up=[];
+ for(const q of p){while(lo.length>1&&c(lo[lo.length-2],lo[lo.length-1],q)<=0)lo.pop();lo.push(q)}
+ for(const q of p.reverse()){while(up.length>1&&c(up[up.length-2],up[up.length-1],q)<=0)up.pop();up.push(q)}
+ return lo.slice(0,-1).concat(up.slice(0,-1))}
+function inPoly(pt,poly){let a=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const[xi,yi]=poly[i],[xj,yj]=poly[j];if((yi>pt[1])!==(yj>pt[1])&&pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi)a=!a}return a}
+function segDist(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;let t=l?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l:0;t=Math.max(0,Math.min(1,t));const q=[a[0]+t*dx,a[1]+t*dy];return[Math.hypot(p[0]-q[0],p[1]-q[1]),q]}
+
+// ---- map ----
+const map=window.L.map('map',{preferCanvas:true,zoomControl:true}).setView(CENTER,17);
+window.L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a>'}).addTo(map);
+const shadowLayer=window.L.layerGroup().addTo(map),bldLayer=window.L.layerGroup().addTo(map),parkLayer=window.L.layerGroup().addTo(map),meLayer=window.L.layerGroup().addTo(map);
+let B=[],TR=[],PK=[],shadows=[],here=CENTER,loadedAt=null,temp=null,minute=ksaNow(),note='';
+
+async function load(center){
+ O=center;loadedAt=center;setStatus(T[L].loading,'','');
+ const q=`[out:json][timeout:25];(way["building"](around:${R},${center[0]},${center[1]});way["amenity"="parking"](around:${R},${center[0]},${center[1]});node["natural"="tree"](around:${R},${center[0]},${center[1]}););out geom;`;
+ const eps=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+ let data=null;for(const ep of eps){try{const r=await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});if(r.ok){data=await r.json();break}}catch(err){}}
+ if(!data){setStatus(T[L].fail,'','');return}
+ B=[];TR=[];PK=[];
+ for(const el of data.elements){
+  if(el.type==='node'){TR.push({xy:toXY([el.lat,el.lon])});continue}
+  if(!el.geometry||el.geometry.length<3)continue;
+  const ll=el.geometry.map(g=>[g.lat,g.lon]),xy=ll.map(toXY),tg=el.tags||{};
+  if(tg.amenity==='parking'){PK.push({ll,xy,name:tg.name||''});continue}
+  let h=parseFloat(tg.height);if(!(h>0)){const lv=parseFloat(tg['building:levels']);h=lv>0?lv*3.2+1:(tg.building==='mosque'?10:7)}
+  B.push({ll,xy,h})}
+ bldLayer.clearLayers();B.forEach(b=>window.L.polygon(b.ll,{color:'#7d7466',weight:1,fillColor:'#c9bfae',fillOpacity:.9}).addTo(bldLayer));
+ TR.forEach(t=>window.L.circleMarker(toLL(t.xy),{radius:5,color:'#1d5e2d',weight:1,fillColor:'#2f8f46',fillOpacity:.9}).addTo(bldLayer));
+ try{const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${center[0]}&longitude=${center[1]}&current=temperature_2m`);const j=await r.json();temp=Math.round(j.current.temperature_2m)}catch(err){temp=null}
+ update()}
+
+function computeShadows(min){
+ const s=sunPos(ksaDate(min),O[0],O[1]);shadows=[];if(s.alt<=0.02)return s;
+ const k=1/Math.tan(s.alt),dx=Math.sin(s.az+Math.PI)*-1,dy=Math.cos(s.az+Math.PI)*-1; // shadow points away from the sun
+ for(const b of B){const L_=Math.min(b.h*k,250),off=b.xy.map(([x,y])=>[x+dx*L_,y+dy*L_]);shadows.push({poly:hull(b.xy.concat(off)),b})}
+ for(const t of TR){const L_=Math.min(6*k,120)*.6,cx=t.xy[0]+dx*L_,cy=t.xy[1]+dy*L_,c=[];for(let i=0;i<10;i++){const a=i/10*2*Math.PI;c.push([cx+3.5*Math.cos(a),cy+3.5*Math.sin(a)])}shadows.push({poly:c})}
+ shadows.forEach(sh=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of sh.poly){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}sh.bb=[x0,y0,x1,y1]});
+ return s}
+const shaded=(p,list=shadows)=>list.some(sh=>p[0]>=sh.bb[0]&&p[0]<=sh.bb[2]&&p[1]>=sh.bb[1]&&p[1]<=sh.bb[3]&&inPoly(p,sh.poly));
+const inBuilding=p=>B.some(b=>inPoly(p,b.xy));
+
+function update(){
+ const t=T[L],s=computeShadows(minute);
+ shadowLayer.clearLayers();shadows.forEach(sh=>window.L.polygon(sh.poly.map(toLL),{stroke:false,fillColor:'#1d4e89',fillOpacity:.38,interactive:false}).addTo(shadowLayer));
+ const hh=Math.floor(minute/60),mm=minute%60;$('timeO').textContent=t.fmt(hh,mm);$('time').value=minute;
+ meLayer.clearLayers();window.L.circleMarker(here,{radius:10,color:'#fff',weight:3,fillColor:'#127a74',fillOpacity:1}).addTo(meLayer);
+ const p=toXY(here);
+ if(s.alt<=0.02){setStatus(t.night,t.nightTxt,'');$('around').textContent='–';$('aroundBar').style.width='0';parks(true);info(s);return}
+ const inS=shaded(p);let sub='';
+ if(inS){let until=minute;for(let m=minute+10;m<=1140;m+=10){const sv=shadows;computeShadows(m);const ok=shaded(p);shadows=sv;if(ok)until=m;else break}computeShadows(minute);sub=t.stays(t.fmt(Math.floor(until/60),until%60))}
+ else{let best=null;for(const sh of shadows){for(let i=0;i<sh.poly.length;i++){const[d,q]=segDist(p,sh.poly[i],sh.poly[(i+1)%sh.poly.length]);if(!best||d<best[0])best=[d,q]}}
+  if(best&&best[0]<300){const ang=Math.atan2(best[1][0]-p[0],best[1][1]-p[1]);const idx=Math.round(((ang/rad)+360)%360/45)%8;sub=t.nearest(Math.max(1,Math.round(best[0])),t.dirs[idx]);
+   window.L.polyline([here,toLL(best[1])],{color:'#1d4e89',weight:3,dashArray:'6 6'}).addTo(meLayer)}else sub=t.noShade}
+ setStatus(inS?t.inS:t.outS,(note?note+' ':'')+sub,inS?'in':'out');
+ let n=0,sh=0;for(let x=-100;x<=100;x+=8)for(let y=-100;y<=100;y+=8){if(x*x+y*y>1e4)continue;const q=[p[0]+x,p[1]+y];if(inBuilding(q))continue;n++;if(shaded(q))sh++}
+ const pc=n?Math.round(sh/n*100):0;$('around').textContent=pc+'%';$('aroundBar').style.width=pc+'%';
+ parks(false);info(s)}
+function parks(night){
+ const t=T[L];parkLayer.clearLayers();if(!PK.length){$('parks').textContent=t.noPark;return}
+ const p=toXY(here),list=PK.map(pk=>{const c=pk.xy.reduce((a,b)=>[a[0]+b[0]/pk.xy.length,a[1]+b[1]/pk.xy.length],[0,0]);let n=0,s=0;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of pk.xy){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+  const st=Math.max(3,Math.sqrt((x1-x0)*(y1-y0))/12);for(let x=x0;x<=x1;x+=st)for(let y=y0;y<=y1;y+=st){if(!inPoly([x,y],pk.xy))continue;n++;if(!night&&shaded([x,y]))s++}
+  return{pk,d:Math.hypot(c[0]-p[0],c[1]-p[1]),pc:n?Math.round(s/n*100):0}}).sort((a,b)=>a.d-b.d).slice(0,5);
+ list.forEach(o=>window.L.polygon(o.pk.ll,{color:o.pc>=50?'#1d4e89':'#f28c28',weight:2,fillOpacity:.15}).addTo(parkLayer));
+ const box=$('parks');box.textContent='';
+ list.forEach(o=>{const r=document.createElement('div');r.className='row';const a=document.createElement('span');a.textContent=(o.pk.name||t.parking)+' · '+Math.round(o.d)+' m';const b=document.createElement('b');b.textContent=o.pc+'% '+t.shaded;b.style.color=o.pc>=50?'var(--shade)':'var(--sun)';r.append(a,b);box.append(r)})}
+function setStatus(a,b,cls){$('st').textContent=a;$('st2').textContent=b;$('status').className='card status '+cls}
+function info(s){$('info').textContent=T[L].info(B.length,Math.max(0,Math.round(s.alt/rad)),temp)}
+
+function moveTo(ll,msg){here=ll;note=msg||'';if(!loadedAt||map.distance(ll,loadedAt)>R*0.6)load(ll);else update()}
+function locate(){
+ if(!navigator.geolocation){moveTo(CENTER,T[L].denied);return}
+ navigator.geolocation.getCurrentPosition(pos=>{const ll=[pos.coords.latitude,pos.coords.longitude];
+  if(ll[0]<19.6||ll[0]>20.5||ll[1]<41.1||ll[1]>41.9){map.setView(CENTER,17);moveTo(CENTER,T[L].outside)}else{map.setView(ll,18);moveTo(ll,'')}},
+  ()=>{map.setView(CENTER,17);moveTo(CENTER,T[L].denied)},{enableHighAccuracy:true,timeout:10000})}
+function setLang(l){L=l;const t=T[l];document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';
+ $('t_sub').textContent=t.sub;$('t_demo').textContent=t.demo;$('lang').textContent=t.lang;$('now').textContent=t.now;$('me').textContent=t.me;$('t_tap').textContent=t.tap;$('t_around').textContent=t.around;$('t_park').textContent=t.park;
+ try{localStorage.setItem('zilal-lang',l)}catch(e){}if(B.length||loadedAt)update()}
+
+map.on('click',ev=>moveTo([ev.latlng.lat,ev.latlng.lng],''));
+$('time').addEventListener('input',ev=>{minute=+ev.target.value;update()});
+$('now').addEventListener('click',()=>{minute=ksaNow();update()});
+$('me').addEventListener('click',locate);
+$('lang').addEventListener('click',()=>setLang(L==='ar'?'en':'ar'));
+setLang(L);$('time').value=minute;locate();
+}
+</script>
+</body>
+</html>

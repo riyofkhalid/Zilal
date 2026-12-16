@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zilal - Prototype</title>
+<meta name="claude:search" content="Bilingual Arabic and English prototype of a shade map for hot cities. The viewer moves a time-of-day slider to see building and tree shadows, compares the fastest walking route with the shadiest one, finds shaded parking, and switches to a shade-gap heat map for municipalities. Looks like a flat city map with orange sun and blue shade.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbf6ec,#12161a);--card:light-dark(#ffffff,#1b2127);--ink:light-dark(#17202a,#eef2f5);--mute:light-dark(#5d6875,#a7b1bb);--line:light-dark(#e6ddcb,#2d353d);--sun:#f28c28;--shade:#1d4e89;--teal:#127a74;--ground:light-dark(#f1e4c8,#3a3328);--bld:light-dark(#c9bfae,#5a5f66)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip}
+h1,h2{margin:0;line-height:1.1}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+button,input{font:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-size:15px}
+button[aria-pressed=true]{background:var(--shade);color:#fff;border-color:var(--shade)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--shade);color:#fff;padding:20px 0 18px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+header h1{font-size:clamp(32px,6vw,50px);font-weight:700}
+header h1 small{font-size:.45em;font-weight:400;opacity:.85;margin-inline-start:8px}
+header p{margin:6px 0 0;max-width:62ch;opacity:.92}
+.tag{display:inline-block;background:var(--sun);color:#1b1b1b;font-weight:600;font-size:13px;padding:2px 10px;border-radius:99px;margin-bottom:8px}
+#lang{background:#fff;color:var(--shade);border:0;font-weight:700}
+</style>
+<header><div class="wrap top">
+ <div>
+  <h1>Zilal <small id="t_sub">Shade intelligence for Saudi cities</small></h1>
+  <p id="t_intro">See where shade falls at any hour, walk the shadiest way, park in the shade, and show the city where it needs more trees.</p>
+ </div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap"><a id="live" href="index.html" style="background:#fff;color:var(--shade);font-weight:700;border-radius:10px;min-height:44px;display:inline-flex;align-items:center;padding:0 14px;text-decoration:none">Live Al-Baha map</a><button id="lang" aria-label="Switch language">العربية</button></div>
+</div></header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;padding:16px 0}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.modes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+#map{width:100%;height:auto;display:block;border-radius:10px;touch-action:manipulation}
+.time{display:flex;align-items:center;gap:12px;margin-top:10px}
+.time input{flex:1;height:44px;accent-color:var(--sun)}
+.time output{font-weight:700;font-size:20px;min-width:4.5em;text-align:center}
+.hint{color:var(--mute);font-size:14px;margin:6px 0 0}
+.panel h2{font-size:20px;margin-bottom:8px}
+.stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:10px 0}
+.box{border-radius:12px;padding:12px;border:2px solid var(--line)}
+.box b{display:block;font-size:13px;color:var(--mute);font-weight:600}
+.box .big{font-size:28px;font-weight:700;line-height:1.1}
+.box.fast{border-color:var(--sun)}.box.shady{border-color:var(--shade)}
+.bar{height:10px;border-radius:99px;background:var(--sun);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--shade)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:5px;vertical-align:-1px;background:var(--c)}
+.best{background:light-dark(#eef4fb,#1a2633);border-radius:12px;padding:10px 12px;margin-top:10px}
+ul{padding-inline-start:20px;margin:6px 0}
+footer{color:var(--mute);font-size:13px;padding:4px 0 30px}
+</style>
+<main class="wrap">
+<section class="main">
+ <div class="card">
+  <div class="modes" role="group" aria-label="Mode">
+   <button data-m="walk" aria-pressed="true" id="m_walk">Shady route</button>
+   <button data-m="park" aria-pressed="false" id="m_park">Shaded parking</button>
+   <button data-m="gap" aria-pressed="false" id="m_gap">Shade-gap map</button>
+  </div>
+  <svg id="map" role="img" aria-label="City block map"></svg>
+  <div class="time"><span aria-hidden="true">☀</span><input id="hour" type="range" min="6" max="18" step="0.5" value="15" aria-label="Time of day"><output id="hourO"></output></div>
+  <p class="hint" id="hint"></p>
+  <div class="legend" id="legend"></div>
+ </div>
+ <div class="card panel" id="panel" aria-live="polite"></div>
+</section>
+<footer id="t_foot">Sample city block with made-up buildings and trees; shadows use a simplified summer sun path for central Saudi Arabia.</footer>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const W=24,H=16,C=20; // cells, 1 cell = 10 m
+const T={
+en:{tag:'Prototype - EF Hult Prize',sub:'Shade intelligence for Saudi cities',intro:'See where shade falls at any hour, walk the shadiest way, park in the shade, and show the city where it needs more trees.',lang:'العربية',walk:'Shady route',park:'Shaded parking',gap:'Shade-gap map',
+hintWalk:'Tap the map to move the start (S), then the destination (D).',hintPark:'Parking spots near the destination, coloured by shade right now.',hintGap:'Red streets are in the sun most of the day (8 am to 5 pm). Pins show where trees would help most.',
+fast:'Fastest',shady:'Shadiest',min:'min',m:'m',inShade:'in shade',routes:'Walking routes',extra:'The shady route adds',save:'and avoids',noExtra:'The shady route takes no extra time and avoids',sunMin:'minutes of direct sun.',same:'Both routes are the same right now.',
+best:'Best time to walk this trip',bestTxt:(h,p)=>`At ${h}, ${p}% of the shady route is in shade.`,
+parkT:'Shaded parking',parkNow:(a,b)=>`${a} of ${b} spots are in shade now.`,parkUntil:'Stays shaded until',sunny:'In the sun',noneLeft:'never today',spot:'Spot',
+gapT:'Shade-gap report',gapTxt:(n)=>`${n} walkable cells (10 m each) get 8+ hours of sun.`,gapList:'Top places to plant trees',gapNote:'This is the report a municipality would pay for.',
+lgSun:'Sun',lgShade:'Shade',lgBld:'Building',lgTree:'Tree',lgFast:'Fastest route',lgShady:'Shady route',lgHot:'Sun 8+ h',
+foot:'Sample city block with made-up buildings and trees; shadows use a simplified summer sun path for central Saudi Arabia.',
+fmt:h=>{const hh=Math.floor(h),mm=h%1?'30':'00';return `${(hh+11)%12+1}:${mm} ${hh<12?'am':'pm'}`},near:'near'},
+ar:{tag:'نموذج أولي - EF Hult Prize',sub:'ذكاء الظل للمدن السعودية',intro:'اعرف أين يقع الظل في أي ساعة، وامشِ في أكثر طريق مظلل، واركن سيارتك في الظل، وأرِ المدينة أين تحتاج أشجارًا أكثر.',lang:'English',walk:'الطريق المظلل',park:'مواقف مظللة',gap:'خريطة فجوات الظل',
+hintWalk:'اضغط على الخريطة لتحريك نقطة البداية (S) ثم الوجهة (D).',hintPark:'المواقف القريبة من وجهتك، ملوّنة حسب الظل الآن.',hintGap:'الشوارع الحمراء تحت الشمس معظم اليوم (من 8 صباحًا إلى 5 مساءً). الدبابيس تبيّن أين تفيد الأشجار أكثر.',
+fast:'الأسرع',shady:'الأكثر ظلًا',min:'دقيقة',m:'م',inShade:'في الظل',routes:'طرق المشي',extra:'الطريق المظلل يزيد',save:'ويوفّر عليك',noExtra:'الطريق المظلل لا يزيد الوقت، ويوفّر عليك',sunMin:'دقائق تحت الشمس المباشرة.',same:'الطريقان متطابقان الآن.',
+best:'أفضل وقت للمشي في هذه الرحلة',bestTxt:(h,p)=>`الساعة ${h} يكون ${p}% من الطريق المظلل في الظل.`,
+parkT:'المواقف المظللة',parkNow:(a,b)=>`${a} من ${b} مواقف في الظل الآن.`,parkUntil:'يبقى مظللًا حتى',sunny:'تحت الشمس',noneLeft:'لا يعود اليوم',spot:'موقف',
+gapT:'تقرير فجوات الظل',gapTxt:(n)=>`${n} خلية مشي (كل خلية 10 م) تتعرض للشمس 8 ساعات أو أكثر.`,gapList:'أفضل الأماكن لزراعة الأشجار',gapNote:'هذا هو التقرير الذي تدفع البلدية مقابله.',
+lgSun:'شمس',lgShade:'ظل',lgBld:'مبنى',lgTree:'شجرة',lgFast:'الطريق الأسرع',lgShady:'الطريق المظلل',lgHot:'شمس 8+ ساعات',
+foot:'حيّ تجريبي بمبانٍ وأشجار افتراضية، والظلال محسوبة من مسار شمس صيفي مبسّط لوسط المملكة.',
+fmt:h=>{const hh=Math.floor(h),mm=h%1?'30':'00';return `${(hh+11)%12+1}:${mm} ${hh<12?'ص':'م'}`},near:'قرب'}};
+let L='en',mode='walk',hour=15,start=[1,14],end=[22,1],pickEnd=false;
+
+// city: [x,y,w,h,heightMeters]
+const B=[[2,2,4,3,18],[8,1,3,4,30],[13,2,5,3,12],[19,3,3,4,24],[2,7,3,4,9],[7,7,5,2,15],[14,7,3,5,36],[19,9,4,2,12],[3,12,5,2,9],[10,11,3,3,21],[16,13,4,2,6]];
+const TR=[[6,6],[12,6],[6,10],[13,10],[18,12],[9,15],[1,5],[22,8]]; // trees [x,y], 6 m tall, radius 1.2 cells
+const P=[[21,13],[22,13],[23,13],[21,15],[22,15],[23,15]]; // parking cells
+const BUILD=new Set();B.forEach(([x,y,w,h])=>{for(let i=x;i<x+w;i++)for(let j=y;j<y+h;j++)BUILD.add(i+','+j)});
+const walk=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&!BUILD.has(x+','+y);
+
+function sun(t){const alt=Math.max(6,80*Math.sin(Math.PI*(t-6)/12));const az=(90+(t-6)*15)*Math.PI/180;return{alt:alt*Math.PI/180,dx:-Math.sin(az),dy:Math.cos(az)}}
+function shadeGrid(t){
+ const s=sun(t),g=new Uint8Array(W*H);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  if(!walk(x,y))continue;const px=x+.5,py=y+.5;let sh=false;
+  for(const [bx,by,bw,bh,ht] of B){const len=ht/Math.tan(s.alt)/10;
+   for(let k=0;k<=14&&!sh;k++){const f=k/14*len,qx=px-s.dx*f,qy=py-s.dy*f;if(qx>=bx&&qx<=bx+bw&&qy>=by&&qy<=by+bh)sh=true}
+   if(sh)break}
+  if(!sh)for(const [tx,ty] of TR){const len=6/Math.tan(s.alt)/10*.6,cx=tx+.5+s.dx*len,cy=ty+.5+s.dy*len;if(Math.hypot(px-cx,py-cy)<1.3){sh=true;break}}
+  g[y*W+x]=sh?1:0}
+ return g}
+function route(g,pen){
+ const N=W*H,d=new Float64Array(N).fill(1e9),pr=new Int32Array(N).fill(-1),done=new Uint8Array(N);
+ const s=start[1]*W+start[0],e=end[1]*W+end[0];d[s]=0;
+ for(;;){let u=-1,b=1e9;for(let i=0;i<N;i++)if(!done[i]&&d[i]<b){b=d[i];u=i}
+  if(u<0||u===e)break;done[u]=1;const ux=u%W,uy=(u/W)|0;
+  for(const [ax,ay] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=ux+ax,ny=uy+ay;if(!walk(nx,ny))continue;const v=ny*W+nx;
+   const c=1+(g[v]?0:pen)+(ax?0.001:0);if(d[u]+c<d[v]){d[v]=d[u]+c;pr[v]=u}}}
+ const path=[];for(let v=e;v>=0;v=pr[v]){path.push(v);if(v===s)break}
+ return path.reverse()}
+function stats(p,g){const n=p.length-1,sh=p.slice(1).filter(v=>g[v]).length;const m=n*10;return{m,min:m/1.2/60,shade:n?Math.round(sh/n*100):100,sunMin:(n-sh)*10/1.2/60}}
+const sunHours=(()=>{const a=new Uint8Array(W*H);for(let t=8;t<=17;t++){const g=shadeGrid(t);for(let i=0;i<W*H;i++)if(walk(i%W,(i/W)|0)&&!g[i])a[i]++}return a})();
+
+function draw(){
+ const t=T[L],g=shadeGrid(hour),svg=$('map');
+ svg.setAttribute('viewBox',`0 0 ${W*C} ${H*C}`);
+ let h=`<rect width="${W*C}" height="${H*C}" fill="var(--ground)"/>`;
+ if(mode==='gap'){for(let i=0;i<W*H;i++){const x=i%W,y=(i/W)|0;if(!walk(x,y))continue;const v=sunHours[i]/10;h+=`<rect x="${x*C}" y="${y*C}" width="${C}" height="${C}" fill="${v>=.8?'#d7262e':v>=.5?'#f28c28':'#127a74'}" opacity="${.25+v*.6}"/>`}}
+ else{for(let i=0;i<W*H;i++){if(g[i]){const x=i%W,y=(i/W)|0;h+=`<rect x="${x*C}" y="${y*C}" width="${C+.5}" height="${C+.5}" fill="#1d4e89" opacity=".45"/>`}}}
+ B.forEach(([x,y,w,hh,ht])=>{h+=`<rect x="${x*C}" y="${y*C}" width="${w*C}" height="${hh*C}" fill="var(--bld)" stroke="rgba(0,0,0,.25)"/><text x="${(x+w/2)*C}" y="${(y+hh/2)*C+4}" text-anchor="middle" font-size="11" fill="#333">${ht}${t.m}</text>`});
+ TR.forEach(([x,y])=>{h+=`<circle cx="${(x+.5)*C}" cy="${(y+.5)*C}" r="${C*.55}" fill="#2f8f46" stroke="#1d5e2d"/>`});
+ if(mode==='park'){P.forEach(([x,y])=>{const sh=g[y*W+x];h+=`<rect x="${x*C+2}" y="${y*C+2}" width="${C-4}" height="${C-4}" rx="3" fill="${sh?'#1d4e89':'#f28c28'}"/><text x="${(x+.5)*C}" y="${(y+.5)*C+5}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">P</text>`})}
+ else P.forEach(([x,y])=>{h+=`<text x="${(x+.5)*C}" y="${(y+.5)*C+5}" text-anchor="middle" font-size="12" fill="var(--mute)">P</text>`});
+ let info='';
+ if(mode==='walk'){
+  const fp=route(g,0),sp=route(g,4),line=(p,c,w,dash)=>`<polyline points="${p.map(v=>`${(v%W+.5)*C},${(((v/W)|0)+.5)*C}`).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" ${dash?'stroke-dasharray="6 6"':''}/>`;
+  h+=line(fp,'#f28c28',5,true)+line(sp,'#0b2f57',5,false);
+  const a=stats(fp,g),b=stats(sp,g);
+  let bestH=hour,bestP=-1;for(let tt=7;tt<=18;tt+=.5){const gg=shadeGrid(tt),st=stats(route(gg,4),gg);if(st.shade>bestP){bestP=st.shade;bestH=tt}}
+  const box=(cls,name,s)=>`<div class="box ${cls}"><b>${name}</b><div class="big">${s.min.toFixed(1)} ${t.min}</div>${s.m} ${t.m} · ${s.shade}% ${t.inShade}<div class="bar"><i style="width:${s.shade}%"></i></div></div>`;
+  const dMin=(b.min-a.min),dSun=(a.sunMin-b.sunMin);
+  info=`<h2>${t.routes}</h2><div class="stat">${box('fast',t.fast,a)}${box('shady',t.shady,b)}</div>
+   <p>${dSun>0.05?(dMin<0.05?`${t.noExtra} <b>${dSun.toFixed(1)}</b> ${t.sunMin}`:`${t.extra} <b>${dMin.toFixed(1)} ${t.min}</b> ${t.save} <b>${dSun.toFixed(1)}</b> ${t.sunMin}`):t.same}</p>
+   <div class="best"><b>${t.best}</b><br>${t.bestTxt(t.fmt(bestH),bestP)}</div>`;
+ }else if(mode==='park'){
+  const rows=P.map(([x,y],i)=>{const sh=g[y*W+x];let until=null;if(sh){until=hour;for(let tt=hour;tt<=18;tt+=.5){if(shadeGrid(tt)[y*W+x])until=tt;else break}}
+   return `<li>${t.spot} ${i+1}: ${sh?`<b style="color:var(--shade)">${t.parkUntil} ${t.fmt(Math.min(until+.5,18))}</b>`:`<span style="color:var(--sun)">${t.sunny}</span>`}</li>`});
+  const n=P.filter(([x,y])=>g[y*W+x]).length;
+  info=`<h2>${t.parkT}</h2><p class="big" style="font-size:22px;font-weight:700">${t.parkNow(n,P.length)}</p><ul>${rows.join('')}</ul>`;
+ }else{
+  const cells=[];for(let i=0;i<W*H;i++)if(walk(i%W,(i/W)|0))cells.push(i);
+  const hot=cells.filter(i=>sunHours[i]>=8).length;
+  const picks=[];cells.slice().sort((a,b)=>sunHours[b]-sunHours[a]).forEach(i=>{if(picks.length<5&&picks.every(p=>Math.abs(p%W-i%W)+Math.abs(((p/W)|0)-((i/W)|0))>4))picks.push(i)});
+  picks.forEach((i,k)=>{const x=i%W,y=(i/W)|0;h+=`<circle cx="${(x+.5)*C}" cy="${(y+.5)*C}" r="9" fill="#fff" stroke="#d7262e" stroke-width="3"/><text x="${(x+.5)*C}" y="${(y+.5)*C+4}" text-anchor="middle" font-size="11" font-weight="700" fill="#d7262e">${k+1}</text>`});
+  info=`<h2>${t.gapT}</h2><p style="font-size:20px;font-weight:700">${t.gapTxt(hot)}</p><b>${t.gapList}</b><ol>${picks.map(i=>`<li>${t.near} (${i%W*10}, ${((i/W)|0)*10}) ${t.m}: ${sunHours[i]} h ☀</li>`).join('')}</ol><p class="hint">${t.gapNote}</p>`;
+ }
+ if(mode!=='gap'){const mk=(p,l,c)=>`<circle cx="${(p[0]+.5)*C}" cy="${(p[1]+.5)*C}" r="9" fill="${c}" stroke="#fff" stroke-width="2"/><text x="${(p[0]+.5)*C}" y="${(p[1]+.5)*C+4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${l}</text>`;h+=mk(start,'S','#127a74')+mk(end,'D','#0b2f57')}
+ svg.innerHTML=h;$('panel').innerHTML=info;
+ $('hourO').textContent=t.fmt(hour);
+ $('hint').textContent=mode==='walk'?t.hintWalk:mode==='park'?t.hintPark:t.hintGap;
+ const lg=mode==='gap'?[['#d7262e',t.lgHot],['#f28c28','5–7 h'],['#127a74','< 5 h'],['var(--bld)',t.lgBld]]:[['var(--ground)',t.lgSun],['#1d4e89',t.lgShade],['var(--bld)',t.lgBld],['#2f8f46',t.lgTree]].concat(mode==='walk'?[['#f28c28',t.lgFast],['#0b2f57',t.lgShady]]:[]);
+ $('legend').innerHTML=lg.map(([c,n])=>`<span style="--c:${c}">${n}</span>`).join('');
+}
+function setLang(l){L=l;const t=T[l];document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';
+ $('t_sub').textContent=t.sub;$('t_intro').textContent=t.intro;$('lang').textContent=t.lang;
+ $('m_walk').textContent=t.walk;$('live').textContent=l==='ar'?'خريطة الباحة الحية':'Live Al-Baha map';$('m_park').textContent=t.park;$('m_gap').textContent=t.gap;$('t_foot').textContent=t.foot;
+ try{localStorage.setItem('zilal-lang',l)}catch(e){}draw()}
+
+$('hour').addEventListener('input',e=>{hour=+e.target.value;draw()});
+document.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.m;document.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()}));
+$('lang').addEventListener('click',()=>setLang(L==='en'?'ar':'en'));
+$('map').addEventListener('click',e=>{if(mode!=='walk')return;const r=$('map').getBoundingClientRect();const x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);if(!walk(x,y))return;if(pickEnd)end=[x,y];else start=[x,y];pickEnd=!pickEnd;draw()});
+let saved='en';try{saved=localStorage.getItem('zilal-lang')||'en'}catch(e){}
+setLang(saved);
+}
+</script>
+</body>
+</html>
